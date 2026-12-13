@@ -58,18 +58,23 @@ describe('notation comments in JSX that share a token with code', () => {
     expect(text(html)).toBe('<p></p>')
   })
 
-  it('keeps the braces of a function body', async () => {
-    const code = 'function f() {/* [!code highlight] */}'
+  // github-dark merges the `>` of a generic and the `{` of a block into `> {`
+  for (const code of [
+    'function f() {/* [!code highlight] */}',
+    'function f(): Promise<void> {/* [!code highlight] */}',
+    'class A extends B<T> {/* [!code highlight] */}',
+  ]) {
+    it(`keeps the braces of code: ${code}`, async () => {
+      const html = await codeToHtml(code, {
+        lang: 'tsx',
+        theme: 'github-dark',
+        transformers: [
+          transformerNotationHighlight(),
+        ],
+      })
 
-    const html = await codeToHtml(code, {
-      lang: 'tsx',
-      theme: 'github-dark',
-      transformers: [
-        transformerNotationHighlight(),
-      ],
+      expect(html).toContain('line highlighted')
+      expect(text(html)).toBe(code.replace('/* [!code highlight] */', ''))
     })
-
-    expect(html).toContain('line highlighted')
-    expect(text(html)).toBe('function f() {}')
-  })
+  }
 })

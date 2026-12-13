@@ -139,7 +139,7 @@ export function parseComments(
         continue
 
       if (jsx && !isLast && i !== 0) {
-        const isJsxStyle = isJsxOpenBrace(elements[i - 1]) && isJsxCloseBrace(elements[i + 1])
+        const isJsxStyle = isJsxOpenBrace(elements, i) && isJsxCloseBrace(elements[i + 1])
         out.push({
           info: match,
           line,
@@ -187,16 +187,21 @@ function getText(element: ElementContent): string | undefined {
 /**
  * Some themes give the JSX braces the same color as the code around them,
  * so they end up in one token, like ` /> {` or `}</`.
- * We only accept a merged `{` right after a tag end (`>`, not `=>`),
- * so braces of code like `function f() {` are left alone.
+ * A merged `{` is only accepted right after a tag end: `/>`, a closing tag
+ * `</x>`, or an opening tag whose `<` does not follow a name (generics like
+ * `Promise<void> {` always do), so braces of code are left alone.
  */
-const RE_JSX_OPEN_BRACE_AFTER_TAG = /(?<!=)>\s*\{\s*$/
+const RE_JSX_OPEN_BRACE_AFTER_TAG = /(?:<\/[\w$.:-]*|\/|(?:^|[^\w$)\]])<[\w$.:-]+(?:\s[^<>]*)?)>\s*\{\s*$/
 const RE_JSX_CLOSE_BRACE_START = /^\s*\}/
 
-function isJsxOpenBrace(element: ElementContent | undefined): boolean {
+function isJsxOpenBrace(elements: ElementContent[], commentIndex: number): boolean {
+  const element = elements[commentIndex - 1]
   if (!element)
     return false
-  return isValue(element, '{') || RE_JSX_OPEN_BRACE_AFTER_TAG.test(getText(element) ?? '')
+  if (isValue(element, '{'))
+    return true
+  const before = elements.slice(0, commentIndex).map(e => getText(e) ?? '').join('')
+  return RE_JSX_OPEN_BRACE_AFTER_TAG.test(before)
 }
 
 function isJsxCloseBrace(element: ElementContent | undefined): boolean {
@@ -212,6 +217,8 @@ function isJsxCloseBrace(element: ElementContent | undefined): boolean {
  */
 export function removeJsxComment(line: Element, token: Element): void {
   const index = line.children.indexOf(token)
+  if (index === -1)
+    return
   const open = line.children[index - 1]
   const close = line.children[index + 1]
   const remove = new Set<ElementContent>([token])
@@ -220,17 +227,22 @@ export function removeJsxComment(line: Element, token: Element): void {
     [open, '{', /\{\s*$/],
     [close, '}', /^\s*\}/],
   ] as const) {
+    if (element?.type !== 'element')
+      continue
     if (isValue(element, brace)) {
       remove.add(element)
       continue
     }
-    const text = (element as Element).children[0]
+    const text = element.children[0]
     if (text?.type === 'text')
       text.value = text.value.replace(re, '')
   }
 
-  for (const element of remove)
-    line.children.splice(line.children.indexOf(element), 1)
+  for (const element of remove) {
+    const i = line.children.indexOf(element)
+    if (i !== -1)
+      line.children.splice(i, 1)
+  }
 }
 
 /**
