@@ -139,7 +139,7 @@ export function parseComments(
         continue
 
       if (jsx && !isLast && i !== 0) {
-        const isJsxStyle = isValue(elements[i - 1], '{') && isValue(elements[i + 1], '}')
+        const isJsxStyle = isJsxOpenBrace(elements[i - 1]) && isJsxCloseBrace(elements[i + 1])
         out.push({
           info: match,
           line,
@@ -173,6 +173,64 @@ function isValue(element: ElementContent, value: string): boolean {
     return false
 
   return text.value.trim() === value
+}
+
+function getText(element: ElementContent): string | undefined {
+  if (element.type !== 'element')
+    return undefined
+  const text = element.children[0]
+  return text?.type === 'text'
+    ? text.value
+    : undefined
+}
+
+/**
+ * Some themes give the JSX braces the same color as the code around them,
+ * so they end up in one token, like ` /> {` or `}</`.
+ * We only accept a merged `{` right after a tag end (`>`, not `=>`),
+ * so braces of code like `function f() {` are left alone.
+ */
+const RE_JSX_OPEN_BRACE_AFTER_TAG = /(?<!=)>\s*\{\s*$/
+const RE_JSX_CLOSE_BRACE_START = /^\s*\}/
+
+function isJsxOpenBrace(element: ElementContent | undefined): boolean {
+  if (!element)
+    return false
+  return isValue(element, '{') || RE_JSX_OPEN_BRACE_AFTER_TAG.test(getText(element) ?? '')
+}
+
+function isJsxCloseBrace(element: ElementContent | undefined): boolean {
+  if (!element)
+    return false
+  return isValue(element, '}') || RE_JSX_CLOSE_BRACE_START.test(getText(element) ?? '')
+}
+
+/**
+ * Remove the `{` and `}` around a JSX comment token, and the comment token itself.
+ * A brace that has its own token is removed with its token,
+ * a brace that shares a token with other code is cut from that token.
+ */
+export function removeJsxComment(line: Element, token: Element): void {
+  const index = line.children.indexOf(token)
+  const open = line.children[index - 1]
+  const close = line.children[index + 1]
+  const remove = new Set<ElementContent>([token])
+
+  for (const [element, brace, re] of [
+    [open, '{', /\{\s*$/],
+    [close, '}', /^\s*\}/],
+  ] as const) {
+    if (isValue(element, brace)) {
+      remove.add(element)
+      continue
+    }
+    const text = (element as Element).children[0]
+    if (text?.type === 'text')
+      text.value = text.value.replace(re, '')
+  }
+
+  for (const element of remove)
+    line.children.splice(line.children.indexOf(element), 1)
 }
 
 /**
